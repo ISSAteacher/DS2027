@@ -557,6 +557,21 @@ body.exam-on .top,body.exam-on #view{visibility:hidden}
 @media print{.exam{display:none}}
 .ex-sec[hidden],.ex-cover[hidden]{display:none!important}
 
+/* ===== Feedback with Claude + Model answers ===== */
+.review-bar{display:flex;justify-content:space-between;align-items:center;gap:1em;flex-wrap:wrap;border-left:4px solid var(--pri)}
+.draft{margin-top:.6em;padding:.6em .7em;border:1.5px dashed #a78bfa;background:#f5f3ff;border-radius:10px}
+.draft-h{display:flex;gap:.6em;align-items:baseline;margin-bottom:.35em}
+.draft textarea{background:#fff}
+.draft .row{margin-top:.4em;gap:.6em;align-items:center}
+.draft .grow{flex:1}
+.mdl-act .act-head{display:flex;gap:.6em;align-items:center}
+.mdl-act .act-head h3{margin:0;flex:1}
+.mdl-act textarea.mdl{width:100%;background:#fffbeb;border-color:#fde68a}
+.mq p{margin:.6em 0 .3em}
+ol.key li{margin:.5em 0}
+.ok-a{color:var(--ok);font-weight:700;margin-top:.15em}
+table.key td{vertical-align:top}
+
 </style>
 <script>
 (function () {
@@ -1874,8 +1889,10 @@ function csv(A, students, attempts, results) {
   const text = [head, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\uFEFF" + text], { type: "text/csv" }));
-  a.download = `${A.code || A.title}.csv`.replace(/[^\w.\- –]+/g, "_");
+  a.download = `${A.code || A.title}.csv`.replace(/[–—]/g, "-").replace(/[^\w.\- ]+/g, "_");
+  document.body.appendChild(a);
   a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2e3);
 }
 async function renderMarking(view, aid, sid) {
@@ -4493,6 +4510,378 @@ var init_lesson = __esm({
   }
 });
 
+// ../ds-portal/js/review.js
+var review_exports = {};
+__export(review_exports, {
+  draftBox: () => draftBox,
+  exportLessonAnswers: () => exportLessonAnswers,
+  importFeedbackFile: () => importFeedbackFile,
+  renderModels: () => renderModels,
+  sendDraft: () => sendDraft,
+  wireDraft: () => wireDraft
+});
+function activitySpec(a) {
+  const o = { id: a.id, type: a.t, title: plain(a.title) };
+  if (a.ins) o.instructions = plain(a.ins);
+  if (a.t === "text" || a.t === "exit") o.questions = a.qs.map(plain);
+  if (a.t === "table") {
+    o.rows = a.rows.map(plain);
+    o.columns = a.cols.map(plain);
+  }
+  if (a.t === "write") {
+    o.question = plain(a.q);
+    o.marks = a.marks;
+    if (a.check) o.markband_checklist = a.check.map(plain);
+  }
+  if (a.t === "rate") o.criteria = a.crit.map(plain);
+  if (a.t === "research") {
+    o.research_question = plain(a.rq);
+    o.find_out = (a.find || []).map(plain);
+  }
+  if (a.t === "mcq") o.questions = a.qs.map((q) => ({ q: plain(q.q), options: q.o.map(plain), correct: plain(q.o[q.a]) }));
+  if (a.t === "match") o.pairs = a.pairs.map(([x, y]) => [plain(x), plain(y)]);
+  if (a.t === "sort") {
+    o.categories = a.cats.map(plain);
+    o.items = a.items.map(([t, c]) => [plain(t), plain(a.cats[c])]);
+  }
+  return o;
+}
+function readable(a, v) {
+  if (!v) return null;
+  switch (a.t) {
+    case "text":
+    case "exit": {
+      const r = a.qs.map((q, i) => ({ q: plain(q), answer: (v[i] || "").trim() }));
+      return r.some((x) => x.answer) ? r : null;
+    }
+    case "table": {
+      const r = [];
+      a.rows.forEach((row, ri) => a.cols.forEach((c, ci) => {
+        const t = (v[`${ri}_${ci}`] || "").trim();
+        if (t) r.push({ row: plain(row), column: plain(c), answer: t });
+      }));
+      return r.length ? r : null;
+    }
+    case "write":
+      return (v.text || "").trim() ? { text: v.text.trim(), words: v.text.trim().split(/\s+/).length, self_check_ticked: a.check?.filter((_, i) => v.checks?.[i]).map(plain) } : null;
+    case "rate": {
+      const r = a.crit.map((c, i) => ({ criterion: plain(c), stars: v[i]?.s || 0, reason: (v[i]?.r || "").trim() })).filter((x) => x.stars || x.reason);
+      return r.length || (v.judge || "").trim() ? { ratings: r, judgement: (v.judge || "").trim() } : null;
+    }
+    case "research": {
+      const src = Object.values(v.s || {}).filter((s) => Object.values(s).some((x) => String(x || "").trim()));
+      return src.length || (v.syn || "").trim() ? { sources: src, answer: (v.syn || "").trim(), posted_in_news: !!v.posted } : null;
+    }
+    case "mcq": {
+      if (!v.ans || !Object.keys(v.ans).length) return null;
+      const ok = a.qs.filter((q, i) => v.ans[i] === q.a).length;
+      return { score: `${ok}/${a.qs.length}`, wrong: a.qs.map((q, i) => v.ans[i] !== void 0 && v.ans[i] !== q.a ? { q: plain(q.q), chose: plain(q.o[v.ans[i]]), correct: plain(q.o[q.a]) } : null).filter(Boolean) };
+    }
+    case "match":
+    case "sort": {
+      if (!v.ans || !Object.keys(v.ans).length) return null;
+      const n = a.t === "match" ? a.pairs.length : a.items.length;
+      const ok = [...Array(n).keys()].filter((i) => +v.ans[i] === (a.t === "match" ? i : a.items[i][1])).length;
+      return { score: `${ok}/${n}` };
+    }
+  }
+  return null;
+}
+async function exportLessonAnswers(lesson, unit, students, answersMap, progressMap) {
+  const acts = actsOf(lesson.key);
+  if (!acts.length) return toast("This lesson has no activities", "err");
+  const list = students.map((s) => {
+    const ans = answersMap[`${s.id}_${lesson.key}`]?.data || {};
+    const p = progressMap[`${s.id}_${lesson.key}`] || {};
+    const answers = {};
+    acts.forEach((a) => {
+      const r = readable(a, ans[a.id]);
+      if (r) answers[a.id] = r;
+    });
+    return {
+      studentId: s.id,
+      name: s.name,
+      level: s.level,
+      completed: `${Object.keys(answers).length}/${acts.length}`,
+      answers,
+      ...p.feedback || p.mark || p.achievement ? { current_feedback: { feedback: p.feedback || "", mark: p.mark || "", achievement: p.achievement || "" } } : {},
+      ...p.status === "absent" ? { absent: true } : {},
+      ...p.reflection ? { student_reflection: p.reflection } : {}
+    };
+  });
+  const withWork = list.filter((s) => Object.keys(s.answers).length).length;
+  const file = {
+    format: "ds-answers/1",
+    exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    lessonKey: lesson.key,
+    lesson: { code: lesson.code, topic: lesson.topic, unit: unit.title, week: lesson.week || "", date: lesson.date || "" },
+    for_claude: [
+      "Check every student's answers against the activities below (IB DP Digital Society).",
+      'Return ONE JSON file: {"format":"ds-feedback/1","lessonKey":"' + lesson.key + '","items":[{"studentId":"\u2026","feedback":"WWW: \u2026 EBI: \u2026","mark":"e.g. 6/8 or empty","achievement":"' + ACH.join("|") + '"}],"models":{"<activityId>":{"qs":["model answer per question"],"cells":{"<row>_<col>":"\u2026"},"text":"\u2026"}}}',
+      "Feedback: 2\u20134 sentences in English, addressed to the student, specific to their answers (quote or name what they did), one clear next step. Students with no answers: a short reminder to complete the lesson.",
+      "models (optional): model answers for the teacher's Model answers tab; 'qs' for text/exit questions in order, 'cells' for tables (row and column numbers from 0), 'text' for write/rate/research."
+    ],
+    activities: acts.map(activitySpec),
+    students: list
+  };
+  download(`${lesson.code}_${lesson.key}_answers.json`, JSON.stringify(file, null, 1));
+  toast(`Downloaded: ${withWork} of ${list.length} students have answers`);
+}
+async function importFeedbackFile(file, lessonKeyExpected, studentIds) {
+  if (!file) return;
+  let j;
+  try {
+    j = JSON.parse(await file.text());
+  } catch {
+    return toast(`"${file.name}" is not a JSON file`, "err");
+  }
+  if (j.format !== "ds-feedback/1" || !Array.isArray(j.items)) return toast("This is not a feedback file (ds-feedback/1)", "err");
+  if (lessonKeyExpected && j.lessonKey !== lessonKeyExpected) {
+    const f = findLesson(j.lessonKey);
+    if (!await askConfirm(`This file is for ${f ? f.lesson.code + " \u2014 " + f.lesson.topic : j.lessonKey}, not the lesson you have open. Import it anyway?`, "Import")) return;
+  }
+  const known = new Set(studentIds);
+  const items = j.items.filter((x) => x && known.has(x.studentId) && (x.feedback || x.mark || x.achievement));
+  try {
+    const b = writeBatch(db);
+    items.forEach((x) => b.set(ref("fbDrafts", `${x.studentId}_${j.lessonKey}`), {
+      studentId: x.studentId,
+      lessonKey: j.lessonKey,
+      feedback: String(x.feedback || "").trim(),
+      mark: String(x.mark || "").trim(),
+      achievement: ACH.includes(x.achievement) ? x.achievement : "",
+      importedAt: serverTimestamp()
+    }));
+    if (j.models && typeof j.models === "object") b.set(ref("models", j.lessonKey), { acts: cleanModels(j.models), updatedAt: serverTimestamp() }, { merge: true });
+    await b.commit();
+    toast(`Imported ${items.length} draft(s)${j.models ? " + model answers" : ""}. Review them, then press Send.`);
+  } catch (e) {
+    console.error(e);
+    modal(`<h3>Import failed</h3><p>${esc(e.code === "permission-denied" ? "No permission. Publish the latest firestore.rules in Firebase Console \u2192 Firestore \u2192 Rules." : e.message || e)}</p>`);
+  }
+}
+function cleanModels(m) {
+  const out = {};
+  for (const [k, v] of Object.entries(m || {})) {
+    if (!v || typeof v !== "object") continue;
+    const o = {};
+    if (Array.isArray(v.qs)) o.qs = v.qs.map((x) => String(x ?? ""));
+    if (v.cells && typeof v.cells === "object") o.cells = Object.fromEntries(Object.entries(v.cells).map(([c, t]) => [c, String(t ?? "")]));
+    if (v.text) o.text = String(v.text);
+    out[k] = o;
+  }
+  return out;
+}
+function draftBox(d) {
+  return `<div class="draft" data-draft>
+    <div class="draft-h"><b>\u{1F916} Draft feedback</b><span class="muted small">not visible to the student yet</span></div>
+    <textarea data-d="feedback" rows="3">${esc(d.feedback || "")}</textarea>
+    <div class="row wrap">
+      <label class="small">Mark <input data-d="mark" value="${esc(d.mark || "")}" style="width:7em"></label>
+      <label class="small">Level <select data-d="achievement">${LEVELS_OF_ACHIEVEMENT.map((x) => `<option value="${x.id}" ${d.achievement === x.id ? "selected" : ""}>${x.label}</option>`).join("")}</select></label>
+      <span class="grow"></span>
+      <button type="button" class="btn sm" data-dx="drop">Discard</button>
+      <button type="button" class="btn primary sm" data-dx="send">\u{1F4E4} Send to student</button>
+    </div></div>`;
+}
+function wireDraft(row, sid, lessonKey, saveRow) {
+  const box = $("[data-draft]", row);
+  if (!box) return;
+  const r = ref("fbDrafts", `${sid}_${lessonKey}`);
+  let t;
+  const keep = () => {
+    clearTimeout(t);
+    t = setTimeout(() => setDoc(r, read(), { merge: true }).catch(console.warn), 800);
+  };
+  const read = () => ({ feedback: $('[data-d="feedback"]', box).value.trim(), mark: $('[data-d="mark"]', box).value.trim(), achievement: $('[data-d="achievement"]', box).value });
+  box.addEventListener("input", (e) => {
+    e.stopPropagation();
+    keep();
+  });
+  box.addEventListener("change", (e) => {
+    e.stopPropagation();
+    keep();
+  });
+  $('[data-dx="drop"]', box).onclick = async () => {
+    if (await askConfirm("Discard this draft?", "Discard")) {
+      clearTimeout(t);
+      await deleteDoc(r);
+    }
+  };
+  $('[data-dx="send"]', box).onclick = () => sendDraft(row, r, read(), saveRow, () => clearTimeout(t));
+}
+async function sendDraft(row, r, d, saveRow, stop) {
+  stop?.();
+  $('[data-f="feedback"]', row).value = d.feedback;
+  if (d.mark) $('[data-f="mark"]', row).value = d.mark;
+  if (d.achievement) $('[data-f="achievement"]', row).value = d.achievement;
+  await saveRow(row);
+  await deleteDoc(r).catch(console.warn);
+}
+function renderModels(view, rest = []) {
+  const [key] = rest;
+  if (key && CONTENT2[key]) return renderLessonModels(view, key);
+  const saved = sessionStorage.getItem("tmod") || "rev";
+  const u = UNITS.find((x) => x.id === saved) || UNITS[0];
+  view.innerHTML = `
+    <div class="page-head"><div><h2>Model answers</h2><p class="muted">For the teacher only \u2014 students never see this tab. Quiz, matching and sorting keys come from the lessons automatically; model answers for open questions can be imported or typed in.</p></div>
+      <div class="actions"><label class="btn">\u2B06 Import model answers (.json)<input type="file" id="mImp" accept=".json,application/json" hidden></label></div></div>
+    <div class="unit-switch">${UNITS.map((x) => `<button class="unit-tab ${x.id === u.id ? "on" : ""}" data-u="${x.id}"><span class="ut-title">${esc(x.title)}</span><span class="ut-sub">${x.levels.join(" + ")} \xB7 ${x.lessons.length} lessons</span></button>`).join("")}</div>
+    <div class="card p0"><table class="tbl" id="mList"><tbody><tr><td class="muted">Loading\u2026</td></tr></tbody></table></div>`;
+  $$(".unit-tab", view).forEach((b) => b.onclick = () => {
+    sessionStorage.setItem("tmod", b.dataset.u);
+    renderModels(view);
+  });
+  $("#mImp").onchange = (e) => importModels(e.target.files[0]).finally(() => e.target.value = "");
+  addUnsub(onSnapshot(col("models"), (snap) => {
+    const have = {};
+    snap.forEach((d) => have[d.id] = d.data());
+    $("#mList").innerHTML = `<thead><tr><th>Lesson</th><th>Topic</th><th>Open questions</th><th>Model answers</th></tr></thead><tbody>${u.lessons.map((l) => {
+      const acts = actsOf(l.key);
+      const open = countOpen(acts), done = countDone(acts, have[l.key]?.acts || {});
+      return `<tr><td class="nowrap"><a href="#t-models/${l.key}"><b>${esc(l.code)}</b></a></td><td><a href="#t-models/${l.key}">${esc(l.topic)}</a><div class="muted small">${l.week ? "Week " + esc(l.week) : ""}${l.date ? " \xB7 " + esc(l.date) : ""}</div></td>
+        <td>${acts.length ? open : "\u2014"}</td><td>${!acts.length ? "" : done >= open ? `<span class="pill green">\u2713 ${done}/${open}</span>` : done ? `<span class="pill hl">${done}/${open}</span>` : `<span class="muted">0/${open}</span>`}</td></tr>`;
+    }).join("")}</tbody>`;
+  }, (e) => {
+    console.error(e);
+    $("#mList").innerHTML = `<tr><td class="err-card">No access to model answers. Publish the latest firestore.rules.</td></tr>`;
+  }));
+}
+function countOpen(acts) {
+  return acts.reduce((n, a) => n + (a.t === "text" || a.t === "exit" ? a.qs.length : a.t === "table" ? a.rows.length : OPEN.has(a.t) ? 1 : 0), 0);
+}
+function countDone(acts, M2) {
+  return acts.reduce((n, a) => {
+    const m = M2[a.id] || {};
+    if (a.t === "text" || a.t === "exit") return n + a.qs.filter((_, i) => (m.qs?.[i] || a.models?.[i] || "").trim()).length;
+    if (a.t === "table") return n + a.rows.filter((_, ri) => a.cols.some((__, ci) => (m.cells?.[`${ri}_${ci}`] || "").trim())).length;
+    if (a.t === "write") return n + ((m.text || a.model || "").trim() ? 1 : 0);
+    if (OPEN.has(a.t)) return n + ((m.text || "").trim() ? 1 : 0);
+    return n;
+  }, 0);
+}
+async function importModels(file) {
+  if (!file) return;
+  let j;
+  try {
+    j = JSON.parse(await file.text());
+  } catch {
+    return toast("This is not a JSON file", "err");
+  }
+  let lessons = j.format === "ds-models/1" ? j.lessons : j.format === "ds-feedback/1" && j.models ? { [j.lessonKey]: j.models } : null;
+  if (!lessons) return toast("This file has no model answers", "err");
+  const keys = Object.keys(lessons).filter((k) => CONTENT2[k]);
+  try {
+    const b = writeBatch(db);
+    keys.forEach((k) => b.set(ref("models", k), { acts: cleanModels(lessons[k]), updatedAt: serverTimestamp() }, { merge: true }));
+    await b.commit();
+    toast(`Model answers imported for ${keys.length} lesson(s)`);
+  } catch (e) {
+    console.error(e);
+    toast(e.code === "permission-denied" ? "No permission \u2014 publish the latest firestore.rules" : "Import failed", "err");
+  }
+}
+async function renderLessonModels(view, key) {
+  const { unit, lesson } = findLesson(key);
+  const acts = actsOf(key);
+  const idx = unit.lessons.findIndex((l) => l.key === key);
+  const prev = unit.lessons[idx - 1], next = unit.lessons[idx + 1];
+  let M2 = {};
+  try {
+    const d = await getDoc(ref("models", key));
+    if (d.exists()) M2 = d.data().acts || {};
+  } catch (e) {
+    console.warn(e);
+  }
+  const ta2 = (path, val, rows = 3) => `<textarea class="mdl" data-p="${path}" rows="${rows}" placeholder="Model answer\u2026">${esc(val || "")}</textarea>`;
+  const body = (a) => {
+    const m = M2[a.id] || {};
+    switch (a.t) {
+      case "mcq":
+        return `<ol class="key">${a.qs.map((q) => `<li>${q.q}<div class="ok-a">\u2714 ${q.o[q.a]}</div>${q.e ? `<div class="muted small">${q.e}</div>` : ""}</li>`).join("")}</ol>`;
+      case "match":
+        return `<table class="tbl key"><tbody>${a.pairs.map(([x, y]) => `<tr><td><b>${x}</b></td><td>${y}</td></tr>`).join("")}</tbody></table>`;
+      case "sort":
+        return `<table class="tbl key"><tbody>${a.items.map(([t2, c]) => `<tr><td>${t2}</td><td class="nowrap"><b>${esc(a.cats[c])}</b></td></tr>`).join("")}</tbody></table>`;
+      case "text":
+      case "exit":
+        return a.qs.map((q, i) => `<div class="mq"><p><b>${i + 1}.</b> ${q}</p>${ta2(`qs.${i}`, m.qs?.[i] || plain(a.models?.[i] || ""))}</div>`).join("");
+      case "table":
+        return `<div class="scroll-x"><table class="atbl"><thead><tr><th></th>${a.cols.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${a.rows.map((r, ri) => `<tr><th>${r}</th>${a.cols.map((_, ci) => `<td>${ta2(`cells.${ri}_${ci}`, m.cells?.[`${ri}_${ci}`], 3)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+      case "write":
+        return `<div class="wq"><span class="pill">[${a.marks} marks]</span> ${a.q}</div>${ta2("text", m.text || plain(a.model || ""), 10)}${a.check?.length ? `<div class="muted small"><b>Markband checklist:</b> ${a.check.join(" \xB7 ")}</div>` : ""}`;
+      case "rate":
+        return `<ul>${a.crit.map((c) => `<li>${c}</li>`).join("")}</ul>${ta2("text", m.text, 5)}`;
+      case "research":
+        return `<div class="rq">\u{1F3AF} ${a.rq}</div>${ta2("text", m.text, 5)}`;
+    }
+    return "";
+  };
+  view.innerHTML = `<div id="mdlRoot">
+    <div class="page-head"><div><a class="muted small" href="#t-models">\u2190 Model answers</a><h2>${esc(lesson.code)} \xB7 ${esc(lesson.topic)}</h2>
+      <p class="muted">Teacher only \xB7 edits save automatically \xB7 <a href="#lesson/${key}">open the lesson</a></p></div>
+      <div class="actions">${prev ? `<a class="btn" href="#t-models/${prev.key}">\u2190 ${esc(prev.code)}</a>` : ""}${next ? `<a class="btn" href="#t-models/${next.key}">${esc(next.code)} \u2192</a>` : ""}</div></div>
+    ${acts.map((a, i) => `<section class="card mdl-act" data-a="${a.id}"><div class="act-head"><span class="act-n">${i + 1}</span><h3>${a.title}</h3>${AUTO.has(a.t) ? `<span class="pill green">answer key</span>` : ""}</div>
+      ${a.ins ? `<p class="ins">${a.ins}</p>` : ""}${body(a)}</section>`).join("") || `<div class="card muted">This lesson has no activities.</div>`}
+    <p class="muted small" id="mSt"></p></div>`;
+  let t;
+  const save = async () => {
+    const acts2 = {};
+    $$(".mdl-act", $("#mdlRoot")).forEach((sec) => {
+      const o = {};
+      $$("textarea.mdl", sec).forEach((x) => {
+        const [k, sub] = x.dataset.p.split(".");
+        if (k === "text") o.text = x.value;
+        else if (k === "qs") (o.qs ||= [])[+sub] = x.value;
+        else (o.cells ||= {})[sub] = x.value;
+      });
+      if (o.qs) o.qs = Array.from(o.qs, (x) => x || "");
+      if (Object.keys(o).length) acts2[sec.dataset.a] = o;
+    });
+    try {
+      await setDoc(ref("models", key), { acts: acts2, updatedAt: serverTimestamp() });
+      $("#mSt").textContent = "\u2713 saved";
+    } catch (e) {
+      console.error(e);
+      $("#mSt").textContent = "\u26A0 not saved";
+      toast("Could not save", "err");
+    }
+  };
+  $("#mdlRoot").addEventListener("input", (e) => {
+    if (e.target.matches("textarea.mdl")) {
+      $("#mSt").textContent = "\u2026";
+      clearTimeout(t);
+      t = setTimeout(save, 1e3);
+    }
+  });
+  addUnsub(() => clearTimeout(t));
+}
+var OPEN, AUTO, plain, ACH, actsOf, download;
+var init_review = __esm({
+  async "../ds-portal/js/review.js"() {
+    await init_app();
+    await init_fb();
+    init_data();
+    init_content();
+    await init_lesson();
+    init_ui();
+    OPEN = /* @__PURE__ */ new Set(["text", "exit", "table", "write", "rate", "research"]);
+    AUTO = /* @__PURE__ */ new Set(["mcq", "match", "sort"]);
+    plain = (h) => String(h ?? "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|h\d|div)>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\n{3,}/g, "\n\n").trim();
+    ACH = LEVELS_OF_ACHIEVEMENT.filter((x) => x.id).map((x) => x.id);
+    actsOf = (key) => CONTENT2[key] ? lessonActs(CONTENT2[key]).filter((a) => a.t !== "read" && a.t !== "case") : [];
+    download = (name, text, type = "application/json") => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type }));
+      a.download = name.replace(/[–—]/g, "-").replace(/[^\w.\-]+/g, "_");
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2e3);
+    };
+  }
+});
+
 // ../ds-portal/js/teacher.js
 var teacher_exports = {};
 __export(teacher_exports, {
@@ -4651,7 +5040,7 @@ function renderStudents(view) {
   });
 }
 function renderProgress(view) {
-  let students = [], progress = {}, answers = {};
+  let students = [], progress = {}, answers = {}, drafts = {};
   const saved = JSON.parse(sessionStorage.getItem("tprog") || "{}");
   let unitId = saved.unitId || "rev", group = saved.group || "all", lessonKey = saved.lessonKey || "", mode = saved.mode || "lesson";
   view.innerHTML = `
@@ -4734,6 +5123,18 @@ function renderProgress(view) {
           <button class="btn sm" id="markAll">\u2714 Mark all complete</button>
         </div>
       </div>
+      <div class="card review-bar">
+        <div><b>\u{1F916} Feedback with Claude</b><div class="muted small">1) download the answers and send the file to Claude \xB7 2) import the feedback file Claude returns \xB7 3) check each draft and press Send \u2014 only then the student sees it.</div></div>
+        <div class="row wrap">
+          <button class="btn sm" id="expAns">\u2B07 Answers for Claude</button>
+          <label class="btn sm">\u2B06 Import feedback<input type="file" id="impFb" accept=".json,application/json" hidden></label>
+          ${(() => {
+      const n = list.filter((s) => drafts[`${s.id}_${l.key}`]).length;
+      return n ? `<button class="btn primary sm" id="sendAll">\u{1F4E4} Send all drafts (${n})</button>` : "";
+    })()}
+          <a class="btn sm" href="#t-models/${l.key}">\u{1F4A1} Model answers</a>
+        </div>
+      </div>
       <div class="mark-list">${list.map((s) => {
       const p = progress[`${s.id}_${l.key}`] || {};
       return `
@@ -4755,6 +5156,7 @@ function renderProgress(view) {
             </div>
             <div class="fbk">
               <textarea data-f="feedback" rows="3" placeholder="Feedback: what went well (WWW) and even better if (EBI)\u2026">${esc(p.feedback || "")}</textarea>
+              ${drafts[`${s.id}_${l.key}`] ? draftBox(drafts[`${s.id}_${l.key}`]) : ""}
               ${p.reflection ? `<div class="refl"><b>Student reflection:</b> ${linkify(p.reflection)}</div>` : ""}
             </div>
           </div>
@@ -4782,7 +5184,19 @@ function renderProgress(view) {
         toast("Could not save", "err");
       }
     };
+    $("#expAns").onclick = () => exportLessonAnswers(l, unit(), list, answers, progress);
+    $("#impFb").onchange = (e) => importFeedbackFile(e.target.files[0], l.key, list.map((x) => x.id)).finally(() => e.target.value = "");
+    if ($("#sendAll")) $("#sendAll").onclick = async () => {
+      const rows = $$(".mark-row").filter((row) => $("[data-draft]", row));
+      if (!await askConfirm(`Send ${rows.length} feedback draft(s) to students now? Check them first \u2014 students will see them immediately.`, "Send all")) return;
+      for (const row of rows) {
+        const box = $("[data-draft]", row);
+        await sendDraft(row, ref("fbDrafts", `${row.dataset.s}_${l.key}`), { feedback: $('[data-d="feedback"]', box).value.trim(), mark: $('[data-d="mark"]', box).value.trim(), achievement: $('[data-d="achievement"]', box).value }, save);
+      }
+      toast(`Sent ${rows.length} feedback(s)`);
+    };
     $$(".mark-row").forEach((row) => {
+      wireDraft(row, row.dataset.s, l.key, save);
       $(".ans-btn", row).onclick = async () => {
         const st = students.find((x) => x.id === row.dataset.s);
         const m = modal(`<h3>${esc(st.name)} \xB7 ${esc(l.code)}</h3><p class="muted small">${esc(l.topic)}</p>`, { wide: true });
@@ -4850,6 +5264,11 @@ function renderProgress(view) {
     console.error(e);
     toast("No access to progress", "err");
   }));
+  addUnsub(onSnapshot(col("fbDrafts"), (snap) => {
+    drafts = {};
+    snap.forEach((d) => drafts[d.id] = d.data());
+    maybeDraw();
+  }, (e) => console.warn("fbDrafts", e)));
 }
 function renderLessonSettings(view) {
   let unitId = sessionStorage.getItem("tls") || "rev";
@@ -4912,6 +5331,7 @@ var init_teacher = __esm({
     await init_fb();
     init_data();
     init_ui();
+    await init_review();
     init_ui();
     taskRow = (t) => `<div class="trow" data-id="${esc(t.id)}"><input value="${esc(t.text)}" placeholder="Task from the handout"><button class="btn sm ghost rm" title="Delete">\u2715</button></div>`;
   }
@@ -6553,6 +6973,7 @@ async function route() {
     const T2 = state.role === "teacher";
     if (r === "lessons" && !T2) (await init_student().then(() => student_exports)).renderLessons(view);
     else if (r === "assess" && !T2) (await init_assess().then(() => assess_exports)).renderStudentAssess(view, [arg, ...more].filter(Boolean));
+    else if (r === "t-models" && T2) (await init_review().then(() => review_exports)).renderModels(view, [arg, ...more].filter(Boolean));
     else if (r === "t-assess" && T2) (await init_assess().then(() => assess_exports)).renderTeacherAssess(view, [arg, ...more].filter(Boolean));
     else if (r === "lesson") (await init_lesson().then(() => lesson_exports)).renderLessonPage(view, arg);
     else if (r === "discussions") (await init_discuss().then(() => discuss_exports)).renderList(view);
@@ -6599,6 +7020,7 @@ var init_app = __esm({
     NAV_TEACHER = [
       ["t-progress", "\u2705", "Progress"],
       ["t-assess", "\u{1F4DD}", "Assessment"],
+      ["t-models", "\u{1F4A1}", "Model answers"],
       ["t-students", "\u{1F465}", "Students"],
       ["t-lessons", "\u{1F5C2}\uFE0F", "Lessons"],
       ["p3", "\u{1F3AF}", "Paper 3"],
