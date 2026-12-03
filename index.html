@@ -571,6 +571,15 @@ body.exam-on .top,body.exam-on #view{visibility:hidden}
 ol.key li{margin:.5em 0}
 .ok-a{color:var(--ok);font-weight:700;margin-top:.15em}
 table.key td{vertical-align:top}
+.att-thumb{height:36px;width:auto;border-radius:6px;vertical-align:middle}
+.msg-img.inline-img{cursor:zoom-in;min-width:80px;min-height:60px;background:#eef2f6}
+.composer .attach{padding-left:.45em;padding-right:.45em}
+.lesson-disc .row{gap:.5em;flex-wrap:wrap}
+.act-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:.6em 0}
+.act-gallery a{display:block;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff;text-decoration:none;color:inherit}
+.act-gallery img{width:100%;height:auto;display:block}
+.act-gallery span{display:block;padding:.4em .6em;font-weight:600;font-size:.9rem}
+.post-box{background:#E3ECF8;border-left:5px solid #14213D;border-radius:10px;padding:.7em 1em;margin:.6em 0}
 
 </style>
 <script>
@@ -3462,14 +3471,17 @@ var init_extra_rev = __esm({
         research: RS("How has one digital platform changed how young people in Kazakhstan express themselves?", ["Platform and type of expression", "A creator or trend as an example", "Data on usage if possible", "One limit on expression (rules, algorithms, law)"], ["Kazakh language content creators", "TikTok Kazakhstan users statistics", "social media law Kazakhstan"], [L.bbc, L.pew])
       },
       "rev-3": {
-        cases: [C2(
-          "Who decides who you are online?",
-          "gl",
-          `<p>When you create a profile you choose your photo, name and bio. But platforms also build an "inferred identity": advertising systems estimate your age, gender, interests, income and even mood from your clicks and location. In 2018, the Cambridge Analytica scandal showed that data from millions of Facebook profiles was harvested and used for political targeting without users' knowledge.</p>
+        cases: [
+          C2(
+            "Who decides who you are online?",
+            "gl",
+            `<p>When you create a profile you choose your photo, name and bio. But platforms also build an "inferred identity": advertising systems estimate your age, gender, interests, income and even mood from your clicks and location. In 2018, the Cambridge Analytica scandal showed that data from millions of Facebook profiles was harvested and used for political targeting without users' knowledge.</p>
       <p>Identity online is therefore partly what we present and partly what others \u2014 especially powerful companies and states \u2014 calculate about us.</p>`,
-          ["What is the difference between presented and inferred identity?", "Who gained power in the Cambridge Analytica case?"],
-          [L.bbc]
-        )],
+            ["What is the difference between presented and inferred identity?", "Who gained power in the Cambridge Analytica case?"],
+            [L.bbc]
+          ),
+          R("Group activity: Be the algorithm + Power map", `<p>Work in groups of 3\u20134. Open <b>your group\u2019s sheet</b> (A, B or C \u2014 your teacher tells you which). Each sheet has the instructions, your user card and the 8 role cards for the Cambridge Analytica power map.</p><div class="act-gallery"><a href="img/rev3_group_A.jpg" target="_blank" rel="noopener"><img src="img/rev3_group_A.jpg" alt="Group A \xB7 Aruzhan" loading="lazy"><span>Group A \xB7 Aruzhan \u2197</span></a><a href="img/rev3_group_B.jpg" target="_blank" rel="noopener"><img src="img/rev3_group_B.jpg" alt="Group B \xB7 Daniyar" loading="lazy"><span>Group B \xB7 Daniyar \u2197</span></a><a href="img/rev3_group_C.jpg" target="_blank" rel="noopener"><img src="img/rev3_group_C.jpg" alt="Group C \xB7 Saule" loading="lazy"><span>Group C \xB7 Saule \u2197</span></a></div><p><b>Part A \xB7 Be the algorithm (7 min).</b> Using only the data trail, infer the user\u2019s age, gender, family income, mood, interests, politics and one weakness an advertiser could use. Choose one ad, the day and time to show it, and why then.</p><p><b>Part B \xB7 Power map (5 min).</b> Round 1 (2014\u20132016): rank the 8 roles from lost power to gained power. Round 2 (2018\u20132019): read the fact card and decide which roles move up or down.</p><div class="post-box">\u{1F4AC} <b>Post all your answers in your group\u2019s Discussion for this lesson</b> (the \u201CDiscussions for this lesson\u201D buttons near the top of this page). The reporter writes one post for Part A and one for Part B, using the template on the sheet. You can also add a photo of your notes with \u{1F4F7}.</div><details><summary><b>Round 2 fact card</b> \u2014 open only when your teacher says</summary><div class="act-gallery" style="grid-template-columns:1fr"><a href="img/rev3_fact_card.jpg" target="_blank" rel="noopener"><img src="img/rev3_fact_card.jpg" alt="Fact card \xB7 Round 2" loading="lazy"><span>Fact card \xB7 Round 2 \u2197</span></a></div></details>`, 12)
+        ],
         research: RS("What does a platform 'know' about you \u2014 and who has power over that information?", ["Download or view your ad-interest settings on one platform (describe, don't share private data)", "What categories it assigned to you", "One law that gives users rights over their data", "One way to reduce profiling"], ["Google ad settings interests", "Instagram ad interests", "GDPR right of access", "Kazakhstan personal data law"], [L.eu, L.accessnow])
       },
       "rev-4": {
@@ -4418,6 +4430,7 @@ async function renderLessonPage(view, key) {
           ${c.c3 ? `<p class="small">${c.c3}</p>` : ""}
           ${c.terms ? `<dl class="terms-dl">${c.terms.map(([t2, d]) => `<dt>${t2}</dt><dd>${d}</dd>`).join("")}</dl>` : ""}</div>
       </div>
+      <div class="card lesson-disc" id="lDisc" hidden></div>
       <div id="acts"></div>
       ${c.hw ? `<div class="card hw"><h4>\u{1F3E0} Homework / next step</h4><p>${c.hw}</p></div>` : ""}` : `<div class="card muted">Lesson content has not been added yet.</div>`}
     ${nav}`;
@@ -4466,6 +4479,22 @@ async function renderLessonPage(view, key) {
   });
   prog();
   window.scrollTo(0, 0);
+  lessonDiscussions(key, T2);
+}
+async function lessonDiscussions(key, T2) {
+  const box = $("#lDisc");
+  if (!box) return;
+  try {
+    const q = T2 ? query(col("discussions"), where("lessonKey", "==", key)) : query(col("discussions"), where("members", "array-contains", state.student.id));
+    const list = (await getDocs(q)).docs.map((d) => ({ id: d.id, ...d.data() })).filter((d) => d.lessonKey === key).sort((a, b) => (a.title || "").localeCompare(b.title || "", void 0, { numeric: true }));
+    if (!list.length && !T2) return;
+    box.hidden = false;
+    box.innerHTML = `<h4>\u{1F4AC} Discussions for this lesson</h4>
+      ${list.length ? `<p class="small muted">${T2 ? "Students see only the groups they are in." : "Post your group\u2019s answers here \u2014 text, photos or files."}</p>
+      <div class="row">${list.map((d) => `<a class="btn sm ${d.open === false ? "" : "primary"}" href="#discussion/${d.id}">${esc(d.title)}${d.open === false ? " \xB7 closed" : ""}</a>`).join("")}</div>` : `<p class="small muted">No discussion is linked to this lesson yet. Create one in the Discussions tab and choose this lesson in \u201CLinked lesson\u201D (\u{1F3B2} Split into groups makes one per group).</p>`}`;
+  } catch (e) {
+    console.warn(e);
+  }
 }
 async function showStudentAnswers(modalEl, studentId, key) {
   const c = CONTENT2[key];
@@ -5343,6 +5372,75 @@ __export(discuss_exports, {
   renderChat: () => renderChat,
   renderList: () => renderList
 });
+function readAsDataUrl(file) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = rej;
+    r.readAsDataURL(file);
+  });
+}
+async function compressImage(file) {
+  const url = await readAsDataUrl(file);
+  const img = await new Promise((res, rej) => {
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = rej;
+    i.src = url;
+  });
+  let max = 1600, q = 0.82, data = "";
+  for (let k = 0; k < 8; k++) {
+    const sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * sc);
+    c.height = Math.round(img.naturalHeight * sc);
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    data = c.toDataURL("image/jpeg", q);
+    if (data.length <= INLINE_DATA_MAX) break;
+    if (q > 0.6) q -= 0.1;
+    else max = Math.round(max * 0.8);
+  }
+  if (data.length > INLINE_DATA_MAX) throw new Error("image too large");
+  const name = file.name.replace(/\.[^.]+$/, "") + ".jpg";
+  return { name, type: "image/jpeg", size: Math.round(data.length * 0.75), data };
+}
+async function getInline(did, fid) {
+  if (fileCache.has(fid)) return fileCache.get(fid);
+  const s = await getDoc(ref("discussions", did, "files", fid));
+  const d = s.exists() ? s.data().data : "";
+  fileCache.set(fid, d);
+  return d;
+}
+function hydrateImages(did, box) {
+  $$("img[data-fid]", box).forEach(async (im) => {
+    try {
+      const d = await getInline(did, im.dataset.fid);
+      if (d && d.startsWith("data:image/")) im.src = d;
+      else im.replaceWith(Object.assign(document.createElement("small"), { className: "muted", textContent: "(image removed)" }));
+    } catch (e) {
+      console.warn(e);
+    }
+  });
+}
+async function downloadInline(did, fid, name) {
+  try {
+    const d = await getInline(did, fid);
+    if (!d) return toast("The file was removed", "err");
+    const blob = await (await fetch(d)).blob();
+    const u = URL.createObjectURL(blob);
+    const a = Object.assign(document.createElement("a"), { href: u, download: name || "file" });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 4e3);
+  } catch (e) {
+    console.error(e);
+    toast("Could not open the file", "err");
+  }
+}
 function renderList(view) {
   view.innerHTML = `
     <div class="page-head">
@@ -5468,7 +5566,9 @@ async function renderChat(view, id) {
       <form class="composer card" id="comp">
         <div id="attachPreview" class="attach-prev"></div>
         <div class="row">
-          <label class="btn ghost attach" title="${USE_STORAGE ? "Attach a file (up to 20 MB)" : "Attach a link"}">\u{1F4CE}${USE_STORAGE ? `<input type="file" id="file" hidden>` : ""}</label>
+          ${USE_STORAGE ? `<label class="btn ghost attach" title="Attach a file (up to 20 MB)">\u{1F4CE}<input type="file" id="file" hidden></label>` : `<label class="btn ghost attach" title="Add a photo (it is compressed automatically)">\u{1F4F7}<input type="file" id="photo" accept="image/*" hidden></label>
+               <label class="btn ghost attach" title="Attach a file (PDF, Word\u2026 up to 700 KB)">\u{1F4C4}<input type="file" id="doc" hidden></label>
+               <button type="button" class="btn ghost attach" id="lnk" title="Attach a link (Google Drive, OneDrive\u2026)">\u{1F517}</button>`}
           <textarea id="txt" rows="1" placeholder="Message\u2026 (Enter to send, Shift+Enter for a new line)"></textarea>
           <button class="btn primary" id="send">\u27A4</button>
         </div>
@@ -5504,26 +5604,40 @@ async function renderChat(view, id) {
   addUnsub(onSnapshot(query(col("discussions", id, "messages"), orderBy("createdAt"), limit(500)), (snap) => {
     const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     box.innerHTML = snap.docs.map((m) => msgHtml(m.id, m.data(), me2)).join("") || `<p class="muted center">Start the discussion \u{1F44B}</p>`;
+    hydrateImages(id, box);
     if (atBottom || snap.docChanges().some((c) => c.type === "added" && c.doc.data().authorId === me2.id)) box.scrollTop = box.scrollHeight;
   }, (e) => {
     console.error(e);
     box.innerHTML = `<p class="err">No access to messages</p>`;
   }));
   box.onclick = async (e) => {
+    const img = e.target.closest("img[data-fid]");
+    if (img) {
+      if (img.src) modal(`<img src="${img.src}" alt="" style="max-width:100%;height:auto;display:block;margin:auto">`, { wide: true });
+      return;
+    }
+    const fl = e.target.closest("a[data-fid]");
+    if (fl) {
+      e.preventDefault();
+      downloadInline(id, fl.dataset.fid, fl.dataset.name);
+      return;
+    }
     const b = e.target.closest("[data-del]");
     if (!b || !await askConfirm("Delete this message?", "Delete")) return;
     const mref = ref("discussions", id, "messages", b.dataset.del);
     const ms2 = await getDoc(mref);
     if (ms2.data()?.file?.path) await removeFile(ms2.data().file.path);
+    if (ms2.data()?.att?.fid) await deleteDoc(ref("discussions", id, "files", ms2.data().att.fid)).catch((er) => console.warn(er));
     await deleteDoc(mref);
   };
   let pending = null;
   const prev = $("#attachPreview");
   const showPrev = () => {
-    prev.innerHTML = pending ? `<span class="pill">${pending instanceof File ? fileIcon(pending.type, pending.name) + " " + esc(pending.name) + " \xB7 " + fmtSize(pending.size) : "\u{1F517} " + esc(pending.link)} <button type="button" class="x">\u2715</button></span>` : "";
+    const f = pending instanceof File ? pending : pending?.inline;
+    prev.innerHTML = pending ? `<span class="pill">${f?.type?.startsWith("image/") && f.data ? `<img src="${f.data}" alt="" class="att-thumb"> ` : ""}${f ? fileIcon(f.type, f.name) + " " + esc(f.name) + " \xB7 " + fmtSize(f.size) : "\u{1F517} " + esc(pending.link)} <button type="button" class="x">\u2715</button></span>` : "";
     if (pending) $(".x", prev).onclick = () => {
       pending = null;
-      if ($("#file")) $("#file").value = "";
+      clearInputs();
       showPrev();
     };
   };
@@ -5538,13 +5652,52 @@ async function renderChat(view, id) {
     pending = f;
     showPrev();
   };
-  else $(".attach").onclick = async () => {
-    const u = safeUrl(await askText("Link to the file (Google Drive, OneDrive\u2026):", "", "https://\u2026") || "");
-    if (u) {
-      pending = { link: u };
+  else {
+    $("#photo").onchange = async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      try {
+        pending = { inline: await compressImage(f) };
+        showPrev();
+      } catch (er) {
+        console.error(er);
+        toast("Could not read this image \u2014 try a JPG or PNG", "err");
+      }
+      e.target.value = "";
+    };
+    $("#doc").onchange = async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      if (f.type.startsWith("image/")) {
+        try {
+          pending = { inline: await compressImage(f) };
+          showPrev();
+        } catch (er) {
+          toast("Could not read this image", "err");
+        }
+        e.target.value = "";
+        return;
+      }
+      if (f.size > INLINE_MAX) {
+        toast("Files up to 700 KB. For bigger files add a Google Drive link \u{1F517}", "err");
+        e.target.value = "";
+        return;
+      }
+      pending = { inline: { name: f.name, type: f.type || "", size: f.size, data: await readAsDataUrl(f) } };
       showPrev();
-    }
-  };
+      e.target.value = "";
+    };
+    $("#lnk").onclick = async () => {
+      const u = safeUrl(await askText("Link to the file (Google Drive, OneDrive\u2026):", "", "https://\u2026") || "");
+      if (u) {
+        pending = { link: u };
+        showPrev();
+      }
+    };
+  }
+  const clearInputs = () => ["#file", "#photo", "#doc"].forEach((s) => {
+    if ($(s)) $(s).value = "";
+  });
   const txt = $("#txt");
   txt.addEventListener("input", () => {
     txt.style.height = "auto";
@@ -5568,12 +5721,18 @@ async function renderChat(view, id) {
         const path = `discussions/${id}/${Date.now()}_${pending.name.replace(/[^\w.\-]+/g, "_")}`;
         const up = await uploadFile(path, pending, (p) => btn.textContent = p + "%");
         msg.file = { name: pending.name, type: pending.type || "", size: pending.size, url: up.url, path };
+      } else if (pending?.inline) {
+        const f = pending.inline;
+        btn.textContent = "\u2026";
+        const fd = await addDoc(col("discussions", id, "files"), { authorId: me2.id, name: f.name, type: f.type, size: f.size, data: f.data, createdAt: serverTimestamp() });
+        fileCache.set(fd.id, f.data);
+        msg.att = { fid: fd.id, name: f.name, type: f.type, size: f.size };
       } else if (pending?.link) msg.link = pending.link;
       await addDoc(col("discussions", id, "messages"), msg);
       txt.value = "";
       txt.style.height = "auto";
       pending = null;
-      if ($("#file")) $("#file").value = "";
+      clearInputs();
       showPrev();
     } catch (err) {
       console.error(err);
@@ -5590,6 +5749,9 @@ function msgHtml(mid, m, me2) {
   if (m.file) {
     const url = safeUrl(m.file.url);
     att = m.file.type?.startsWith("image/") ? `<a href="${url}" target="_blank" rel="noopener"><img class="msg-img" src="${url}" alt="${esc(m.file.name)}" loading="lazy"></a>` : `<a class="file" href="${url}" target="_blank" rel="noopener">${fileIcon(m.file.type, m.file.name)} <span>${esc(m.file.name)}</span><small>${fmtSize(m.file.size)}</small></a>`;
+  } else if (m.att?.fid) {
+    const fid = esc(m.att.fid);
+    att = m.att.type?.startsWith("image/") ? `<img class="msg-img inline-img" data-fid="${fid}" alt="${esc(m.att.name)}" title="Click to enlarge">` : `<a class="file" href="#" data-fid="${fid}" data-name="${esc(m.att.name)}">${fileIcon(m.att.type, m.att.name)} <span>${esc(m.att.name)}</span><small>${fmtSize(m.att.size)} \xB7 download</small></a>`;
   } else if (m.link) {
     const url = safeUrl(m.link);
     if (url) att = `<a class="file" href="${url}" target="_blank" rel="noopener">\u{1F517} <span>${esc(url)}</span></a>`;
@@ -5602,7 +5764,7 @@ function msgHtml(mid, m, me2) {
       <small class="time">${fmtDate(m.createdAt)}${canDel ? ` \xB7 <a href="#" data-del="${mid}" onclick="event.preventDefault()">delete</a>` : ""}</small>
     </div></div>`;
 }
-var MAX_FILE, isT;
+var MAX_FILE, INLINE_MAX, INLINE_DATA_MAX, fileCache, isT;
 var init_discuss = __esm({
   async "../ds-portal/js/discuss.js"() {
     await init_app();
@@ -5612,6 +5774,9 @@ var init_discuss = __esm({
     init_ui();
     init_ui();
     MAX_FILE = 20 * 1024 * 1024;
+    INLINE_MAX = 700 * 1024;
+    INLINE_DATA_MAX = 900 * 1e3;
+    fileCache = /* @__PURE__ */ new Map();
     isT = () => state.role === "teacher";
   }
 });
@@ -5728,7 +5893,7 @@ __export(research_exports, {
   renderResearchHub: () => renderResearchHub,
   researchView: () => researchView
 });
-async function compressImage(file, maxW = 1e3, maxBytes = 25e4) {
+async function compressImage2(file, maxW = 1e3, maxBytes = 25e4) {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((res, rej) => {
@@ -6026,7 +6191,7 @@ async function renderResearchEditor(view, id) {
       if (!file.type.startsWith("image/")) return toast("Please choose an image file", "err");
       try {
         toast("Preparing image\u2026");
-        d.image.src = await compressImage(file);
+        d.image.src = await compressImage2(file);
         const y = window.scrollY;
         draw();
         window.scrollTo(0, y);
